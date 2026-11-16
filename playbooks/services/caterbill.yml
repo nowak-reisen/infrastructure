@@ -197,7 +197,10 @@
             - --address localhost:"{{ settings.port }}"
           environment:
             STAGE: "{{ stage }}"
-            DB_URL: "sqlite:{{ data_dir }}/caterbill-{{ stage }}.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(3000)&_pragma=foreign_keys(ON)"
+            # The app hands the DSN to modernc.org/sqlite unchanged, which only
+            # accepts a plain path or a file: URI. A sqlite: scheme reaches SQLite
+            # literally and fails with "unable to open database file".
+            DB_URL: "file:{{ data_dir }}/caterbill-{{ stage }}.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(3000)&_pragma=foreign_keys(ON)"
             TYPST_BIN_PATH: /usr/local/bin/typst0.15.1
             TYPST_SPOOL_DIR: "{{ data_dir }}/spool"
             FORWARDEMAIL_API_KEY: "{{ settings.mailer.forwardemail_api_key }}"
