@@ -11,6 +11,7 @@ It is the sibling of `uhlig-it/infrastructure`: that repo covers the uhlig-it fl
 - `playbooks/machines/` — host provisioning, one file per host.
 - `playbooks/services/` — application deployments, one file per service.
 - `playbooks/site.yml` — runs the baseline and the static sites.
+- `docs/runbooks/` — operational runbooks for migrations and other one-off work.
 - `roles/` — host-specific roles that are not shared library.
 
 ## Hosts
