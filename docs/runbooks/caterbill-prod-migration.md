@@ -16,7 +16,7 @@ This document covers what must be true, decided and recorded **before** the firs
 
 ## State At Time Of Writing
 
-Captured on 2026-11-16. Treat this as orientation only and re-run the pre-flight checks rather than trusting the table.
+Rows come from the 2026-11-16 deploy, a read-only re-check on 2026-12-04, and the vault. Treat it as orientation only and re-run the pre-flight checks rather than trusting the table.
 
 | Item | Value |
 | --- | --- |
@@ -119,7 +119,7 @@ Every box is a gate. Do not start the migration window until all of them are clo
   sudo ps -u caterbill -o pid,ppid,etimes,args
   ```
 
-  Besides the `systemd --user` manager with its `sd-pam` helper, the prod user-service process and the demo system-service process, this account as observed on 2026-11-16 also carries interactive leftovers: four `-zsh` sessions, two `journalctl --user … --follow` watchers, and a detached `tmux` session named `gotosocial` holding a single idle zsh pane. None of those is a service; `gotosocial` itself runs as the separate `gotosocial` user from `/opt/gotosocial`, so terminating this account does not touch it. Confirm that rather than assume it, and expect the stray sessions to disappear with the user manager.
+  Besides the `systemd --user` manager with its `sd-pam` helper, the prod user-service process and the demo system-service process, this account as observed on 2026-12-04 also carries interactive leftovers: four `-zsh` sessions, two `journalctl --user … --follow` watchers, and a detached `tmux` session named `gotosocial` holding a single idle zsh pane. None of those is a service; `gotosocial` itself runs as the separate `gotosocial` user from `/opt/gotosocial`, so terminating this account does not touch it. Confirm that rather than assume it, and expect the stray sessions to disappear with the user manager.
 
 - [ ] Nothing else on the host depends on `/home/caterbill`:
 
@@ -221,11 +221,13 @@ Proceed only if all of the following hold:
 
 Any unmet gate means rescheduling, not improvising.
 
-## Pre-Flight Result (2026-11-16)
+## Pre-Flight Result (2026-12-04)
 
-The read-only checks were run once while writing this: the vault decrypts and both stages are present; the old state directory and old user unit exist while the share directory, the system unit and `/var/lib/caterbill-prod` do not, which matches the playbook's assumptions; `/home` and `/var/lib` report the same device number, so the data move is a rename; and the account carries the stray sessions listed in section 4.
+The read-only checks were run on 2026-12-04 while writing this: the vault decrypts and both stages are present; the old state directory and old user unit exist while the share directory, the system unit and `/var/lib/caterbill-prod` do not, which matches the playbook's assumptions; `/home` and `/var/lib` report the same device number, so the data move is a rename; and the account carries the stray sessions listed in section 4.
 
-Still outstanding before a window: push `db55289`, verify the S3 backup, preserve the artifact on the host, and capture the baseline.
+Demo has run as a system unit since 2026-11-16 with hourly S3 backups succeeding throughout, which is direct evidence that the target mode works for this app, including the backup path that prod will inherit.
+
+Still outstanding before a window: verify the S3 backup with `sqlite-vault-verify`, preserve the artifact on the host, and capture the baseline.
 
 ## After The Gate
 
