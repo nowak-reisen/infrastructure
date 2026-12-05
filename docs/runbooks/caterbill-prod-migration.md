@@ -259,6 +259,18 @@ The execution itself is a two-pass run, because the account cannot be reshaped i
 
 Each pass ends with the same verification: service active, `/usr/local/bin/caterbill-prod` hashing to `5a04ac3f…`, row counts equal to the baseline, `curl localhost:8081` returning `200`, and `caterbill-demo` still active on `:8080`.
 
+## Simplified Path: Version Bump With A Window
+
+Applies when the goal changes to deploying the latest code to demo and then prod, with planned downtime. It supersedes section 5 and the two-pass order above.
+
+- Nothing needs pinning. Drop section 5 entirely: no artifact fetch, no staging, no `--skip-tags build`, no restoring the demo artifact afterwards. Build once and ship the same binary to both stages.
+- One pass per stage. On the host, stop and disable the old prod user unit, `loginctl disable-linger caterbill`, `loginctl terminate-user caterbill`, and remove the retired unit plus its `.conf` from `/home/caterbill/.config/systemd/user/`. Removing the unit matters: leaving it in place makes the playbook's migration block try to stop it through a user manager that no longer exists, and abort before moving the data.
+- Then run `ansible-playbook playbooks/services/caterbill.yml -e stage=prod` with no tag skips. The state directory moves as before and the `user` task succeeds because nothing is running as the account anymore.
+- Demo first, as a rehearsal. It is already a system unit, so it needs no migration at all: `-e stage=demo` and a restart.
+- `usermod` is blocked only by the lingering user manager and interactive sessions, not by a service running as the account. Verified on 2026-12-05 with a scratch user plus a `systemd-run` process, where the update succeeded. Demo therefore does not have to stop for prod's account reshape, and the stray `caterbill` shells die with `terminate-user`.
+- Keep `/root/caterbill-prod-5a04ac3f` as the rollback artifact before starting, since the running version's commit is still unknown.
+- Downtime is seconds per stage: the state move is a rename and the switch is a restart.
+
 ## Open Decisions
 
 - **Version-bump guard.** Until prod gets a deliberate version bump, every prod run must pass `--skip-tags build` with the staged artifact in place. A forgotten flag silently deploys `edc55db` to prod. The alternative is a small playbook change that asserts a declared sha256 for `stage=prod` before copying; that turns the flag into a structural guarantee.
