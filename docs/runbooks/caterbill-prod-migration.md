@@ -33,7 +33,7 @@ Rows come from the 2026-11-16 deploy, a read-only re-check on 2026-12-04, and th
 | Relevant fix | `db55289` — `DB_URL` must use a `file:` DSN, not `sqlite:` |
 | Playbook | `playbooks/services/caterbill.yml`, role `uhlig-it.simple_systemd_service` |
 | Role migration guide | `~/.ansible/roles/uhlig-it.simple_systemd_service/MIGRATION.markdown` |
-| Backup verifier | `sqlite-vault-verify` belongs on `opus` but is deployed nowhere (#2) |
+| Backup verifier | `sqlite-vault-verify` nightly per-user timers under `caterbill` on `opus`, feeding two Kuma push monitors; not yet migrated (#2) |
 
 ## Pre-Flight Checklist
 
@@ -77,11 +77,23 @@ Every box is a gate. Do not start the migration window until all of them are clo
 
 ### 3. Backup Readiness
 
-- [ ] Prod backups are fresh and decryptable, verified independently of the host that writes them.
+- [ ] The backup monitors are green and have verified recently. They are Uptime Kuma push monitors (`demo` and `prod Speisehof Backup Monitor`, 25h interval) fed by `sqlite-vault-verify`, which runs nightly at 05:00 UTC as a per-user timer under `caterbill` on `opus`.
 
-  There is no standing verifier: `sqlite-vault-verify` belongs on `opus` but is not deployed there (#2), so substitute a one-off run until that is fixed.
+  Read the same data Kuma stores rather than eyeballing the status page:
 
-  First check what the app itself reports, rather than trusting a claim:
+  ```sh
+  sudo sqlite3 -readonly /var/lib/docker/volumes/uptime-kuma/_data/kuma.db \
+    "SELECT m.name, datetime(h.time), h.status, h.msg
+       FROM heartbeat h JOIN monitor m ON m.id = h.monitor_id
+      WHERE m.name LIKE '%Speisehof Backup Monitor%' AND m.active = 1
+      ORDER BY h.time DESC LIMIT 4;"
+  ```
+
+  Expect two fresh rows per monitor with `status = 1` and `msg = verify-ok`, stamped around 05:00 UTC (06:00 CET). The interval is 25h against a `max_age` of 26h, so one missed night turns a monitor red; a stale or failed row here is a stop condition.
+
+  `sqlite-vault-verify` still runs the retired way on `opus`: a per-user service under `caterbill`, with linger enabled. `playbooks/services/sqlite-vault-verify.yml` therefore cannot be applied there as-is, because the role's `user` task fails for exactly the reason it failed on demo. Migrating it is tracked in #2.
+
+- [ ] The app's own backups agree with the monitors. Read its log rather than trusting a claim:
 
   ```sh
   sudo journalctl _SYSTEMD_USER_UNIT=caterbill-prod.service --since "25 hours ago" --no-pager -o cat | grep 'Backup succeeded' | tail -3
@@ -89,27 +101,6 @@ Every box is a gate. Do not start the migration window until all of them are clo
 
   Expect entries carrying an `objectName` and a `digest`. On 2026-12-04 this returned 25 entries for the preceding 25 hours. None means prod has not backed up for a day, which is a stop condition. The `_SYSTEMD_USER_UNIT` selector is for the pre-migration user unit; once prod runs as a system unit the same check is `journalctl -u caterbill-prod`.
 
-  Then verify with the real verifier against the prod bucket:
-
-  ```sh
-  cd ~/git/github.com/suhlig/sqlite-vault
-  make build GOOS=linux GOARCH=amd64
-
-  # values from sqlite_vault_verify.prod in the vault; set them without echoing
-  export SQLITE_VAULT_VERIFY_ACCESS_KEY=…    # access_key
-  export SQLITE_VAULT_VERIFY_SECRET_KEY=…    # secret_key
-  export SQLITE_VAULT_VERIFY_PASSPHRASE=…    # passphrase
-
-  dist/sqlite-vault-verify_linux_amd64/sqlite-vault-verify \
-    -endpoint <s3_endpoint> -region <s3_region> -bucket <bucket> \
-    -prefix speisehof-rechnungen-backup \
-    -alias speisehof-rechnungen-backup.daily-latest.alias \
-    -max-age 26h
-
-  unset SQLITE_VAULT_VERIFY_ACCESS_KEY SQLITE_VAULT_VERIFY_SECRET_KEY SQLITE_VAULT_VERIFY_PASSPHRASE
-  ```
-
-  Exit 0 with no output is success. `verification failed: …` on stderr with exit 1 is a stop condition; the message distinguishes a missing alias, an object older than `-max-age`, a decryption failure and a canary mismatch.
 
 - [ ] Somebody in the window knows where the backup passphrase lives, so an S3 restore is actually possible and not just theoretically possible.
 - [ ] The deployed artifact is preserved on the host, outside every path the migration moves:
@@ -254,7 +245,7 @@ The read-only checks were run on 2026-12-04 while writing this: the vault decryp
 
 Demo has run as a system unit since 2026-11-16 with hourly S3 backups succeeding throughout, which is direct evidence that the target mode works for this app, including the backup path that prod will inherit.
 
-Still outstanding before a window: run the one-off backup verification in section 3, preserve the artifact on the host, and capture the baseline.
+The backup monitors were green as of 2026-12-05, with `verify-ok` pushes at 05:00 UTC for both stages. Still outstanding before a window: preserve the artifact on the host and capture the baseline.
 
 ## After The Gate
 
